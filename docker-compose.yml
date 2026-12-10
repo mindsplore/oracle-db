@@ -1,0 +1,55 @@
+services:
+  # ---------------------------------------------------------------
+  # Oracle Database Free. При первом запуске сам создаёт схему LIB
+  # с таблицами и тестовыми данными (db/init/01_create_schema.sh).
+  # ---------------------------------------------------------------
+  oracle:
+    image: gvenzl/oracle-free:23-slim
+    container_name: library-oracle
+    environment:
+      ORACLE_PASSWORD: Oracle123        # пароль SYS и SYSTEM
+      LIB_USER: lib                     # владелец схемы библиотеки
+      LIB_PASSWORD: Library123
+    ports:
+      - "1521:1521"                     # для SQL Developer: localhost:1521/FREEPDB1
+    volumes:
+      - oracle-data:/opt/oracle/oradata
+      - ./db/init:/container-entrypoint-initdb.d:ro
+      - ./db/sql:/opt/library:ro
+    healthcheck:
+      test: ["CMD", "healthcheck.sh"]
+      interval: 10s
+      timeout: 5s
+      retries: 30
+      start_period: 30s
+
+  # ---------------------------------------------------------------
+  # REST API на Node.js: принимает запросы от сайта и ходит в Oracle
+  # ---------------------------------------------------------------
+  api:
+    build: ./api
+    container_name: library-api
+    environment:
+      DB_USER: lib
+      DB_PASSWORD: Library123
+      DB_CONNECT: oracle:1521/FREEPDB1
+    depends_on:
+      oracle:
+        condition: service_healthy
+    restart: unless-stopped
+
+  # ---------------------------------------------------------------
+  # Веб-интерфейс на React, раздаётся через nginx.
+  # Запросы /api/* nginx перенаправляет в контейнер api.
+  # ---------------------------------------------------------------
+  web:
+    build: ./web
+    container_name: library-web
+    ports:
+      - "8080:80"                       # открыть http://localhost:8080
+    depends_on:
+      - api
+    restart: unless-stopped
+
+volumes:
+  oracle-data:
